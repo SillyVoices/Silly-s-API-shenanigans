@@ -1,11 +1,38 @@
-const cookie = "" //I better not leak my personal information here
-const webhook = "" //discord
+const cookie = ""
 
+const googlesheetsId = ""
+//Hopefully I did not leak any personal information.
+const webhook = ""
 
 const storeAPI = "https://store.supercell.com/brawlstars"
 const claimAPI = "https://store.supercell.com/api/v4/brawlstars/offer/claim"
 
 const debug = false
+
+function writeToSheets(value, range) {
+  if (range && value) {
+    let sheet = SpreadsheetApp.openById(googlesheetsId)
+    sheet.getRange("A" + range).setValue(value)
+  }
+}
+
+function getAllValues() {
+  let values = {}
+  let sheet = SpreadsheetApp.openById(googlesheetsId).getActiveSheet()
+  let lastRow = sheet.getLastRow()
+  if (lastRow == 0) {
+    console.log(lastRow)
+    lastRow = 1
+  }
+  let data = sheet.getRange('A1:A' + lastRow).getValues()
+  console.log(data)
+  for (i in data) {
+    console.log(data[i])
+    values[(String(data[i]).replace("[\[\]\ \']"))] = true
+  }
+  console.log(values)
+  return values
+}
 
 function sendToWebhook(msg) {
   if (webhook != "") {
@@ -41,7 +68,6 @@ function claimFreeOffer(sku) {
   console.log(response.getContentText());
 }
 
-
 function parseDataState(text) {
   const regex = /com\.supercell\.laser\.scid\.specialoffertier0\.free:chronos:\d+-\d+:\d+&/g;
 
@@ -49,8 +75,6 @@ function parseDataState(text) {
     .map(match => match[0].replace("&", ""));
 }
 
-
-// abc123
 async function getOffers() {
   let response = UrlFetchApp.fetch(storeAPI, {
     headers: {
@@ -62,29 +86,54 @@ async function getOffers() {
   });
 
   if (response.getResponseCode != 200) {
-    sendToWebhook("response returned with a response code" + response.getResponseCode())
+    //sendToWebhook("response returned with a response code " + response.getResponseCode())
   }
   return response.getContentText()
 
 }
 
 async function main() {
-  sendToWebhook("checking Store...")
+  let webhookMessage = []
   let offers = await getOffers()
-
+  let claimed = getAllValues()
   let matches = parseDataState(offers)
-  for (let str of matches) {
+  if (matches.length > 10) {
+    webhookMessage.push("Matches more than 10")
+    try {
+      sendToWebhook(webhookMessage.join("\n"))
+    } catch (error) {
+      console.log("Webhook had failed to send: " + error)
+    }
+    return
+  }
+  webhookMessage.push("checking Store...")
+  let sheetIndex = 1
+  for (let i = 0; i < matches.length; i++) {
+    let str = matches[i]
     console.log(str)
-    Utilities.sleep(5000)
+    if (claimed[str]) {
+      webhookMessage.push("Already Claimed " + str)
+      continue
+    }
+    writeToSheets(str, sheetIndex)
+    sheetIndex = sheetIndex + 1
     let claim = claimFreeOffer(str)
     if (claim == 200) {
-      sendToWebhook("claimed " + str)
+      webhookMessage.push("Claimed " + str)
     } else {
-      sendToWebhook("Error or already Claimed " + str)
+      webhookMessage.push("Error or already Claimed " + str)
     }
+    Utilities.sleep(5000)
   }
-  sendToWebhook("Finished checking!")
+  webhookMessage.push("Finished Checking")
+  try {
+    sendToWebhook(webhookMessage.join("\n"))
+  } catch (error) {
+    console.log("Webhook had failed to send: " + error)
+  }
 }
+
+
 
 
 
